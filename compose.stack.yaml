@@ -1,0 +1,97 @@
+# stack บนเครื่องนี้: api 2 ตัว + lb-api, web 2 ตัว + lb-web (+ cloudflared ด้วย --profile public)
+# ใช้ PostgreSQL / PgBouncer / MongoDB ที่รันอยู่แล้วใน network an22-pg-net (an22-pg, an22-pgbouncer, an22-mongo — ไม่แตะ)
+# ใช้ผ่าน scripts/stack.sh (up [--build] [--public] / down / status / logs) — คำสั่ง compose ตรงข้างล่างใช้ได้เหมือนกัน
+#
+#   docker compose -f compose.stack.yaml up -d                     เครื่องนี้: http://localhost:14000
+#   docker compose -f compose.stack.yaml --profile public up -d    + เปิดออกเน็ตผ่าน Cloudflare Tunnel (TUNNEL_TOKEN)
+#   docker compose -f compose.stack.yaml --profile public down     หยุด (DB / Mongo ยังอยู่)
+#   docker compose -f compose.stack.yaml up -d --no-deps api1      อัปเดตทีละตัว (api1 → api2 → web1 → web2) ไม่ล่ม
+#
+# env จาก .env: DB_APP_PASSWORD, DB_PLATFORM_PASSWORD, PII_KEYS, PII_HASH_KEY, JWT_SECRET, SESSION_SECRET (บังคับ)
+#   STACK_BASE_URL (http://localhost:14000 — เปิดออกเน็ต → https://app.soontara.io), COOKIE_SECURE (false = ทดสอบผ่าน http บนเครื่อง; เปิดออกเน็ต → true), TUNNEL_TOKEN (--profile public)
+# image: an22-api:local / an22-web:latest — build ด้วย scripts/local-stack.sh up --build (แล้ว down)
+name: an22-stack
+
+x-api: &api
+  image: an22-api:local
+  restart: unless-stopped
+  stop_grace_period: 50s # SHUTDOWN_DRAIN 10 + graceful ≤ 30 + เผื่อ
+  mem_limit: 1g
+  environment:
+    DB_URL: jdbc:postgresql://an22-pgbouncer:6432/${DB_NAME:-an22}
+    DB_MIGRATE_URL: jdbc:postgresql://an22-pg:5432/${DB_NAME:-an22}
+    FLYWAY_MIGRATE: "false"
+    DB_APP_USER: an22_app
+    DB_APP_PASSWORD: ${DB_APP_PASSWORD:?}
+    DB_PLATFORM_USER: an22_platform
+    DB_PLATFORM_PASSWORD: ${DB_PLATFORM_PASSWORD:?}
+    PII_KEYS: ${PII_KEYS:?}
+    PII_HASH_KEY: ${PII_HASH_KEY:?}
+    JWT_SECRET: ${JWT_SECRET:?}
+    # ลิงก์ตั้งรหัสผ่านของ owner — แยกจาก APP_BASE_URL ของ api ตัว dev ใน .env
+    APP_BASE_URL: ${STACK_BASE_URL:-http://localhost:14000}
+    # ทุก instance เปิดได้ — ทำงานจริงตัวเดียวด้วยล็อกใน DB
+    JOBS_ENABLED: "true"
+    JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=75
+  # image ไม่มี wget / curl → ไม่มี healthcheck ของ container; lb-api ข้ามตัวที่ไม่ตอบเอง (max_fails / proxy_next_upstream)
+  networks: [an22]
+
+x-web: &web
+  image: an22-web:latest
+  restart: unless-stopped
+  environment:
+    API_URL: http://lb-api:8080
+    SESSION_SECRET: ${SESSION_SECRET:?}
+    SESSION_STORE: mongodb
+    MONGODB_URI: mongodb://an22-mongo:27017/an22
+    COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    # lb-web / cloudflared อยู่ใน private network → req.ip = IP จริงของผู้ใช้ (rate limit ต่อ IP)
+    TRUST_PROXY: loopback, uniquelocal
+    # นับแยกต่อ instance — 2 ตัว = เพดานรวม 20 ครั้ง / 15 นาที ต่อ IP
+    AUTH_RATE_LIMIT: "10"
+  depends_on: [lb-api]
+  networks: [an22]
+
+services:
+  api1: *api
+  api2: *api
+
+  lb-api:
+    image: nginx:1.28.0-alpine
+    restart: unless-stopped
+    # mount ทั้งโฟลเดอร์ (ไม่ใช่ไฟล์เดียว) — แก้ config แล้ว nginx -s reload เห็นของใหม่ (mount ไฟล์ = ติด inode เดิม)
+    volumes:
+      - ./docker/stack:/etc/nginx/stack:ro
+    command: ["nginx", "-c", "/etc/nginx/stack/nginx-api.conf", "-g", "daemon off;"]
+    depends_on: [api1, api2]
+    networks: [an22]
+
+  web1: *web
+  web2: *web
+
+  lb-web:
+    image: nginx:1.28.0-alpine
+    restart: unless-stopped
+    # mount ทั้งโฟลเดอร์ (ไม่ใช่ไฟล์เดียว) — แก้ config แล้ว nginx -s reload เห็นของใหม่ (mount ไฟล์ = ติด inode เดิม)
+    volumes:
+      - ./docker/stack:/etc/nginx/stack:ro
+    command: ["nginx", "-c", "/etc/nginx/stack/nginx-web.conf", "-g", "daemon off;"]
+    ports: ["127.0.0.1:${WEB_PORT:-14000}:8080"]
+    depends_on: [web1, web2]
+    networks: [an22]
+
+  # Cloudflare Tunnel: Public Hostname → HTTP lb-web:8080 (ตั้งใน dashboard ของ Cloudflare)
+  tunnel:
+    profiles: [public]
+    image: cloudflare/cloudflared:2025.11.1
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-} # ว่าง → cloudflared ไม่ขึ้น (ใส่ใน .env ก่อนใช้ --profile public)
+    depends_on: [lb-web]
+    networks: [an22]
+
+networks:
+  an22:
+    external: true
+    name: an22-pg-net
