@@ -130,6 +130,10 @@ public class SaleService {
     // 4. ส่วนลดพิเศษ
     String manualReason = body.manualDiscountReason() == null ? "" : body.manualDiscountReason().strip();
     badRequest(PosPricing.manualDiscountError(cart, manualReason, isAdmin(s), maxPercent(info)));
+    // 4b. ขายราคาเต็ม — ไม่ใช้โปรทั้งบิล ต้องมีเหตุผล (E60)
+    boolean noPromotions = Boolean.TRUE.equals(body.noPromotions());
+    String noPromotionReason = body.noPromotionReason() == null ? "" : body.noPromotionReason().strip();
+    badRequest(PosPricing.noPromotionError(noPromotions, noPromotionReason));
     // 5. serial ต้องอยู่ในคลังของสาขานี้
     for (PosPricing.PricedLine line : cart.lines()) {
       if (line.serial() != null && !line.serial().isEmpty()) {
@@ -166,7 +170,8 @@ public class SaleService {
     Sale draft = new Sale(0, orderNo, null, s.user().name(), body.customer() == null ? "" : body.customer().strip(), lines,
         paid.payments(), cart.subtotal(), cart.itemDiscount(), cart.billDiscount(), cart.total(), cart.vat(), paid.rounding(),
         paid.change(), cart.billPromotionIds(), (int) cart.itemCount(), "paid", null, "", null, "none", 0, List.of(), List.of(),
-        cart.manualDiscount(), manual ? manualReason : "", manual ? s.user().name() : "", shiftId, null, null, null, branch, terminal,
+        cart.manualDiscount(), manual ? manualReason : "", manual ? s.user().name() : "", noPromotions,
+        noPromotions ? noPromotionReason : "", noPromotions ? s.user().name() : "", shiftId, null, null, null, branch, terminal,
         device.posId() == null ? "" : device.posId(), Boolean.TRUE.equals(info.vatRegistered()));
     long id = dao.insert(draft);
     Sale sale = dao.find(id).orElseThrow();
@@ -177,6 +182,9 @@ public class SaleService {
     if (manual) {
       audit.record(s, "manual_discount", branch, "sale", id, orderNo, AuditRules.auditBaht(sale.manualDiscount()) + " — "
           + sale.manualDiscountReason());
+    }
+    if (noPromotions) {
+      audit.record(s, "sale_no_promotion", branch, "sale", id, orderNo, sale.noPromotionReason());
     }
     return sale;
   }
@@ -303,7 +311,7 @@ public class SaleService {
     List<Product> stock = products.listAt(branch, List.copyOf(ids)).stream().map(p -> withPrice(p, current.get(p.id()))).toList();
     return PosPricing.priceCart(items, new PosPricing.PricingContext(stock, promos, categories.list(), today,
         Boolean.TRUE.equals(info.vatRegistered()), branch), body.freeSerials() == null ? List.of() : body.freeSerials(),
-        body.billManualDiscount(), body.promotionChoices());
+        body.billManualDiscount(), body.promotionChoices(), Boolean.TRUE.equals(body.noPromotions()));
   }
 
   /** ตัดสต็อกทีละบรรทัด (เรียงตาม productId — กัน deadlock) → COGS ตามลำดับบรรทัดของบิล. */

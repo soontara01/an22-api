@@ -21,7 +21,8 @@ import java.util.function.Predicate;
 
 /**
  * port จาก {@code core/models/pos-pricing.model.ts} — กฎเดียวของยอดตะกร้า (POS + server คิดใหม่ทุกบิล): ราคาตั้ง × factor → โปรสินค้า
- * (priority / stackable) → ของแถม → โปรท้ายบิล → เฉลี่ยส่วนลดท้ายบิลลงบรรทัด → ส่วนลดพิเศษ → VAT ต่อบรรทัด. ผลต้องตรง
+ * (priority / stackable, แคชเชียร์เลือกแทนได้ E51, ไม่ใช้โปรทั้งบิล E60) → ของแถม → โปรท้ายบิล → เฉลี่ยส่วนลดท้ายบิลลงบรรทัด
+ * → ส่วนลดพิเศษ → VAT ต่อบรรทัด. ผลต้องตรง
  * {@code docs/backend/fixtures/price-cart.json} ทุกตัวเลข / ข้อความ (FixturesTest) — แก้ลำดับการคิด / การปัดไม่ได้.
  */
 public final class PosPricing {
@@ -116,6 +117,11 @@ public final class PosPricing {
     return Math.min(baht, base);
   }
 
+  /** {@code noPromotionError()} (E60): ขายราคาเต็มทุก role ทำได้ แต่ต้องมีเหตุผล. */
+  public static String noPromotionError(boolean noPromotions, String reason) {
+    return noPromotions && (reason == null || reason.isBlank()) ? "กรุณาระบุเหตุผลที่ไม่ใช้โปรโมชั่น" : null;
+  }
+
   /**
    * {@code manualDiscountError()}: มีส่วนลดพิเศษต้องมีเหตุผลเสมอ; พนักงานให้ได้ไม่เกิน {@code maxPercent} ของราคาหลังโปรต่อบรรทัด
    * (ของบรรทัด + ส่วนแบ่งท้ายบิล) เกินนั้นเฉพาะ admin.
@@ -162,15 +168,18 @@ public final class PosPricing {
     }
   }
 
-  /** {@code priceCart()}: ไม่ throw — บรรทัดที่ขายไม่ได้ถูกตัดออกและรายงานใน issues. */
+  /**
+   * {@code priceCart()}: ไม่ throw — บรรทัดที่ขายไม่ได้ถูกตัดออกและรายงานใน issues. {@code noPromotions} (E60 ขายราคาเต็ม) = ไม่มีโปรใดเลยในบิล
+   * (promotionChoices ไม่สน, ส่วนลดพิเศษยังคิด).
+   */
   public static PricedCart priceCart(List<CartItem> items, PricingContext ctx, List<FreeSerial> freeSerials, ManualDiscount billManual,
-      List<Long> promotionChoices) {
+      List<Long> promotionChoices, boolean noPromotions) {
     List<CartIssue> issues = new ArrayList<>();
     Map<Long, Product> products = new HashMap<>();
     for (Product p : ctx.products()) {
       products.put(p.id(), p);
     }
-    List<Promotion> active = ctx.promotions().stream()
+    List<Promotion> active = (noPromotions ? List.<Promotion>of() : ctx.promotions()).stream()
         .filter(p -> "active".equals(PromotionRules.promotionStatus(p.enabled(), p.startDate(), p.endDate(), ctx.date()))
             && PromotionRules.inBranch(p.branchIds(), ctx.branchId()))
         .sorted(BY_PRIORITY)

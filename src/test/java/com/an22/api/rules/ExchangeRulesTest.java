@@ -26,7 +26,7 @@ class ExchangeRulesTest {
 
   private static Sale sale(String status, Long branchId, List<SaleLine> lines) {
     return new Sale(1, "POS-20261001-0001", SOLD, "", "", lines, List.of(), 0, 0, 0, 0, 0, 0, 0, List.of(), 0, status, null, "", null, "none",
-        0, List.of(), List.of(), 0, "", "", null, null, null, null, branchId, null, "", true);
+        0, List.of(), List.of(), 0, "", "", false, "", "", null, null, null, null, branchId, null, "", true);
   }
 
   private static final List<SaleLine> LINES = List.of(line(1, "NB", 1, "NB-1", "stock", null), line(2, "MS", 3, null, "stock", null),

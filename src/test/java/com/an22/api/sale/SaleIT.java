@@ -264,6 +264,51 @@ class SaleIT extends ApiTest {
   }
 
   @Test
+  void sellsAtFullPriceWithoutPromotionsWithAReason() throws Exception {
+    long top = promo("TOP", 9, 10);
+    assertThat(top).isPositive();
+    Map<String, Object> body = sale(List.of(item(mouse, 1, null)), 107, 107);
+    body.put("promotionChoices", List.of(top));
+    body.put("noPromotions", true);
+    sell(staff, 1, body).andExpect(content().json(message("กรุณาระบุเหตุผลที่ไม่ใช้โปรโมชั่น"), true));
+    body.put("noPromotions", false);
+    body.put("noPromotionReason", "ลูกค้าขอ");
+    sell(staff, 1, body).andExpect(content().json(message("ราคาหรือโปรโมชั่นมีการเปลี่ยนแปลง กรุณาตรวจสอบบิลอีกครั้ง"), true));
+
+    body.put("noPromotions", true);
+    body.put("noPromotionReason", " ลูกค้าขอราคาเต็ม ");
+    var sold = JSON.readTree(sell(staff, 1, body).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    assertThat(sold.path("total").asDouble()).isEqualTo(107);
+    assertThat(sold.path("itemDiscount").asDouble()).isZero();
+    assertThat(sold.path("lines").get(0).path("promotionIds").size()).isZero();
+    assertThat(sold.path("noPromotions").asBoolean()).isTrue();
+    assertThat(sold.path("noPromotionReason").asString()).isEqualTo("ลูกค้าขอราคาเต็ม");
+    assertThat(sold.path("noPromotionBy").asString()).isEqualTo("staff");
+    assertThat(companies.audit(c, "sale_no_promotion"))
+        .containsExactly("sale_no_promotion|" + sold.path("orderNo").asString() + "|ลูกค้าขอราคาเต็ม");
+
+    // บิลปกติ = false / '' / ''
+    var normal = JSON.readTree(sell(staff, 1, sale(List.of(item(mouse, 1, null)), 96.3, 96.3)).andExpect(status().isOk())
+        .andReturn().getResponse().getContentAsString());
+    assertThat(normal.path("noPromotions").asBoolean()).isFalse();
+    assertThat(normal.path("noPromotionReason").asString()).isEmpty();
+    assertThat(normal.path("noPromotionBy").asString()).isEmpty();
+
+    Map<String, Object> bill = new HashMap<>();
+    bill.put("heldAt", Instant.now().toString());
+    bill.put("customer", "");
+    bill.put("items", List.of(item(mouse, 1, null)));
+    bill.put("freeSerials", List.of());
+    bill.put("noPromotions", true);
+    bill.put("noPromotionReason", "ลูกค้าขอราคาเต็ม");
+    bill.put("total", 107);
+    mvc.perform(at(1, as(staff, post("/pos/held-bills"), bill))).andExpect(status().isOk())
+        .andExpect(jsonPath("$.noPromotions").value(true)).andExpect(jsonPath("$.noPromotionReason").value("ลูกค้าขอราคาเต็ม"));
+    mvc.perform(at(1, as(staff, get("/pos/held-bills")))).andExpect(status().isOk())
+        .andExpect(jsonPath("$[0].noPromotions").value(true)).andExpect(jsonPath("$[0].noPromotionReason").value("ลูกค้าขอราคาเต็ม"));
+  }
+
+  @Test
   void voidNeedsAnAdminAndPutsGoodsBack() throws Exception {
     Map<String, Object> body = sale(List.of(item(mouse, 2, null), item(laptop, 1, "SN-1")), 25214, 25214);
     body.put("buyer", buyer());
