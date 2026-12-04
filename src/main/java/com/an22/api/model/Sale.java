@@ -5,7 +5,7 @@ import java.util.List;
 
 /**
  * {@code Sale} (sale.model.ts) — เลข {@code POS-<สาขา>-<เครื่อง>-YYYYMMDD-NNNN}; returnStatus / creditedTotal / creditNoteNos / exchangeNos
- * คำนวณจากใบลดหนี้ / ใบเปลี่ยนทุกครั้งที่อ่าน.
+ * คำนวณจากใบลดหนี้ / ใบเปลี่ยนทุกครั้งที่อ่าน; noPromotions / noPromotionReason / noPromotionBy = ขายราคาเต็ม (E60).
  */
 public record Sale(
     long id,
@@ -35,6 +35,9 @@ public record Sale(
     double manualDiscount,
     String manualDiscountReason,
     String manualDiscountBy,
+    boolean noPromotions,
+    String noPromotionReason,
+    String noPromotionBy,
     Long shiftId,
     Long voidShiftId,
     String voidedBy,

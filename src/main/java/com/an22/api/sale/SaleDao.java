@@ -30,8 +30,8 @@ public class SaleDao {
   private static final String SELECT =
       "SELECT id, order_no, sold_at, cashier, customer, subtotal, item_discount, bill_discount, manual_discount, total, vat, rounding,"
           + " change, bill_promotion_ids, item_count, status, voided_at, void_reason, voided_by, void_approved_by, tax_invoice_no,"
-          + " manual_discount_reason, manual_discount_by, shift_id, void_shift_id, branch_id, terminal_id, pos_id, vat_registered"
-          + " FROM dt_sales";
+          + " manual_discount_reason, manual_discount_by, no_promotions, no_promotion_reason, no_promotion_by, shift_id, void_shift_id,"
+          + " branch_id, terminal_id, pos_id, vat_registered FROM dt_sales";
 
   private final JdbcClient jdbc;
 
@@ -57,6 +57,9 @@ public class SaleDao {
     m.put("itemCount", s.itemCount());
     m.put("reason", s.manualDiscountReason());
     m.put("by", s.manualDiscountBy());
+    m.put("noPromotions", s.noPromotions());
+    m.put("noPromotionReason", s.noPromotionReason());
+    m.put("noPromotionBy", s.noPromotionBy());
     m.put("shift", s.shiftId());
     m.put("branch", s.branchId());
     m.put("terminal", s.terminalId());
@@ -64,10 +67,11 @@ public class SaleDao {
     m.put("vatRegistered", s.vatRegistered());
     long id = jdbc.sql(
             "INSERT INTO dt_sales (tenant_id, order_no, cashier, customer, subtotal, item_discount, bill_discount, manual_discount, total,"
-                + " vat, rounding, change, bill_promotion_ids, item_count, status, manual_discount_reason, manual_discount_by, shift_id,"
-                + " branch_id, terminal_id, pos_id, vat_registered) VALUES (app_tenant_id(), :no, :cashier, :customer, :subtotal,"
-                + " :itemDiscount, :billDiscount, :manualDiscount, :total, :vat, :rounding, :change, :billPromotionIds, :itemCount, 'paid',"
-                + " :reason, :by, :shift, :branch, :terminal, :posId, :vatRegistered) RETURNING id")
+                + " vat, rounding, change, bill_promotion_ids, item_count, status, manual_discount_reason, manual_discount_by,"
+                + " no_promotions, no_promotion_reason, no_promotion_by, shift_id, branch_id, terminal_id, pos_id, vat_registered)"
+                + " VALUES (app_tenant_id(), :no, :cashier, :customer, :subtotal, :itemDiscount, :billDiscount, :manualDiscount, :total, :vat,"
+                + " :rounding, :change, :billPromotionIds, :itemCount, 'paid', :reason, :by, :noPromotions, :noPromotionReason, :noPromotionBy,"
+                + " :shift, :branch, :terminal, :posId, :vatRegistered) RETURNING id")
         .params(m).query(Long.class).single();
     for (int i = 0; i < s.lines().size(); i++) {
       SaleLine l = s.lines().get(i);
@@ -247,7 +251,8 @@ public class SaleDao {
         s.itemDiscount(), s.billDiscount(), s.total(), s.vat(), s.rounding(), s.change(), s.billPromotionIds(), s.itemCount(), s.status(),
         s.voidedAt(), s.voidReason(), s.taxInvoiceNo(), returnStatus, Money.round2(credited.getOrDefault(s.id(), 0.0)), notes,
         List.copyOf(exchangeNos.getOrDefault(s.id(), List.of())),
-        s.manualDiscount(), s.manualDiscountReason(), s.manualDiscountBy(), s.shiftId(), s.voidShiftId(), s.voidedBy(),
+        s.manualDiscount(), s.manualDiscountReason(), s.manualDiscountBy(), s.noPromotions(), s.noPromotionReason(), s.noPromotionBy(),
+        s.shiftId(), s.voidShiftId(), s.voidedBy(),
         s.voidApprovedBy(), s.branchId(), s.terminalId(), s.posId(), s.vatRegistered());
     }).toList();
   }
@@ -264,7 +269,8 @@ public class SaleDao {
         dbl(rs, "total"), dbl(rs, "vat"), dbl(rs, "rounding"), dbl(rs, "change"), ids(rs, "bill_promotion_ids"), rs.getInt("item_count"),
         rs.getString("status"), instant(rs.getTimestamp("voided_at")), rs.getString("void_reason"), rs.getString("tax_invoice_no"),
         "none", 0, List.of(), List.of(), dbl(rs, "manual_discount"), rs.getString("manual_discount_reason"),
-        rs.getString("manual_discount_by"), shiftId, voidShiftId, rs.getString("voided_by"), rs.getString("void_approved_by"),
+        rs.getString("manual_discount_by"), rs.getBoolean("no_promotions"), rs.getString("no_promotion_reason"),
+        rs.getString("no_promotion_by"), shiftId, voidShiftId, rs.getString("voided_by"), rs.getString("void_approved_by"),
         rs.getLong("branch_id"), terminalId, rs.getString("pos_id"), rs.getBoolean("vat_registered"));
   }
 

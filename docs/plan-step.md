@@ -633,6 +633,16 @@ CSRF กันที่ web ด้วย `XSRF-TOKEN` / `X-XSRF-TOKEN` (ขั�
   — `scripts/multi-instance-check.sh` แก้ด้วย (ค้างตั้งแต่ E57): login ร้าน / platform ผ่านขั้น Authenticator (ล้าง secret ด้วย SQL → TOTP),
     บริษัททดสอบสร้างผ่าน platform + ลิงก์ setup — รันผ่านทั้งหมด 2026-11-18
 
+### ขั้น 19 — ขายราคาเต็ม ไม่ใช้โปรทั้งบิล (E60, 2026-12-04)
+- หน้าบ้าน (FrontEnd-An22 PR #39) เพิ่มปุ่ม "ไม่ใช้โปรทั้งบิล" — แคชเชียร์ทุก role ทำได้ ไม่ต้องอนุมัติ ต้องมีเหตุผล; **api ต้อง deploy ก่อนหน้าบ้าน**
+- `PosPricing.priceCart(…, noPromotions)`: true → ไม่มีโปร active เลย (promotionChoices ไม่สน, ส่วนลดพิเศษยังคิด) + `noPromotionError()`
+  — golden `price-cart.json` มี `input.noPromotions` (FixturesTest)
+- `SalePayload` / `HeldBill` `noPromotions` + `noPromotionReason` (ไม่ส่ง = false / ''); `SaleService.checkout` ข้อ 4b ตรวจเหตุผล (400
+  "กรุณาระบุเหตุผลที่ไม่ใช้โปรโมชั่น") → `Sale.noPromotions` / `noPromotionReason` (strip) / `noPromotionBy` (ผู้ login) + audit `sale_no_promotion`
+  (detail = เหตุผล); cost-check ส่ง `noPromotions` เข้า `priceCart` ด้วย
+- `V14__sale_no_promotions.sql`: `dt_sales.no_promotions` / `no_promotion_reason` / `no_promotion_by` (ค่าเริ่ม false / '' / ''), audit action `sale_no_promotion`
+- test: `SaleIT.sellsAtFullPriceWithoutPromotionsWithAReason`, `FixturesTest`, `SignupAndAuditRulesTest` (38 action)
+
 ## เรื่องที่ต้องถามผู้ใช้ระหว่างทาง (ไม่เดา)
 
 1. ~~ขั้น 2: จำกัด login ผิดต่อบัญชี / IP~~ — ตอบแล้ว 2026-10-22 (ขั้น 2)

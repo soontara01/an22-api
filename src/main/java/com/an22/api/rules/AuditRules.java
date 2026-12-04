@@ -23,7 +23,7 @@ import java.util.stream.Collectors;
 public final class AuditRules {
 
   /** {@code AuditAction} ทั้งหมด (= CHECK ของ dt_audit_log). */
-  public static final Set<String> ACTIONS = Set.of("login", "login_failed", "sale_void", "manual_discount", "credit_note",
+  public static final Set<String> ACTIONS = Set.of("login", "login_failed", "sale_void", "manual_discount", "sale_no_promotion", "credit_note",
       "tax_invoice_reissue", "stock_out", "serial_remove", "transfer_cancel", "price_change", "promotion_change", "user_change",
       "user_password", "owner_transfer", "plan_change", "signup", "company_suspend", "company_reactivate", "invoice_paid",
       "company_export", "deletion_request", "deletion_cancel", "password_reset", "menu_access", "company_settings", "branch_settings",
